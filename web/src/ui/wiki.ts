@@ -35,9 +35,10 @@ import {
   uncraftableTag,
 } from "./wiki-enemies.ts";
 import {
-  ascCraftEssence, configRarity, configRoute, CONFIG_TYPES, consumableStatsAt, equipmentAt, type ItemConfig, isPlain, mapView, parseEnemyConfig,
-  modCount, NO_CONFIG, parseConfig, parseHash, prefixEffect, prefixStats, suffixEffect, validAscs, validPrefixes, validSuffixes,
+  ascCraftEssence, configRarity, configRoute, CONFIG_TYPES, consumableStatsAt, DEFAULT_GRADE, equipmentAt, type ItemConfig, isPlain, ITEM_GRADES, mapView,
+  parseEnemyConfig, modCount, NO_CONFIG, parseConfig, parseHash, PREFIX_CORE, prefixEffect, prefixStats, suffixEffect, validAscs, validPrefixes, validSuffixes,
 } from "./wiki-config.ts";
+import { inventoryActions, newSeed, rolledItem } from "./wiki-inventory.ts";
 import { helpTip, sectionHelp } from "./wiki-help.ts";
 import { battlePage, BATTLE_SECTIONS } from "./wiki-battle.ts"; // U25 reference pages
 import { statsPage, STATS_SECTIONS } from "./wiki-stats.ts";
@@ -488,19 +489,31 @@ const EQUIP_STATS = ["atk", "matk", "acc", "crit", "def", "mdef"];
 /**
  * Base and bonus stats of a freshly crafted item at each grade (crafter level 60), for one configuration (U49: its
  * ascension, then its prefix and suffix applied as the game applies them: wiki-config equipmentAt). A prefix's stats
- * add to the bonus range of the same stat, or get a column of their own.
+ * add to the bonus range of the same stat, or get a column of their own. U80: a flat prefix stat that raises one of
+ * the item's own stats (Burning's atkBns on a weapon's Atk: wiki-config PREFIX_CORE) shows as a green "+N" in that
+ * stat's cells instead; the row of the page's grade is marked.
  */
 function gradeRows(id: number, cfg: ItemConfig): HTMLElement {
   const it = item("equipment", id);
   const asc = cfg.asc;
-  const added = cfg.prefix ? prefixStats(cfg.prefix) : {};
+  const allAdded = cfg.prefix ? prefixStats(cfg.prefix) : {};
+  // U80: the item's own stats a flat prefix stat raises (the weapon's atk, the armour's def…), shown in their cells
+  const own0: Any = equipmentAt(id, 1, { ...cfg, prefix: 0, suffix: 0 });
+  const inCell: Record<string, number> = {};
+  const added: Record<string, number> = {};
+  for (const [k, v] of Object.entries(allAdded)) {
+    const core = PREFIX_CORE[k];
+    if (core && own0 && typeof own0[core] === "number") inCell[core] = v;
+    else added[k] = v;
+  }
   const bonusKeys = [...new Set([...Object.keys(it?.bonusStat ?? {}), ...Object.keys(added)])];
   const diff = Math.max(0, 60 - (it?.itemLevel ?? 0));
   const rows: Row[] = [];
   for (let g = 1; g <= 5; g++) {
     const r: Row = { grade: GRADES[g - 1] };
     const made: Any = equipmentAt(id, g, cfg); // null: no stat formula for this subtype, bonus stats only
-    if (made) for (const k of EQUIP_STATS) if (typeof made[k] === "number" && made[k]) r[k] = made[k];
+    if (made) for (const k of EQUIP_STATS) if (typeof made[k] === "number" && (made[k] || inCell[k])) r[k] = made[k];
+    for (const [k, v] of Object.entries(inCell)) r[`p_${k}`] = v;
     for (const k of bonusKeys) {
       const own = it.bonusStat?.[k] !== undefined ? bonusRange(k, it.bonusStat[k], g, asc, diff) : null;
       const plus = added[k] ?? 0;
@@ -520,17 +533,42 @@ function gradeRows(id: number, cfg: ItemConfig): HTMLElement {
     const [a, b] = g.split("–");
     return b ? el("span", { class: "grade-run", title: `Grades ${a} to ${b}` }, gradeBadge(a), "–", gradeBadge(b)) : gradeBadge(a);
   };
+  // U80: the page's grade (a merged "D–S" row holds it when the grade falls in its run)
+  const picked = GRADES[(cfg.grade ?? DEFAULT_GRADE) - 1];
+  const holds = (g: string) => {
+    const [a, b] = g.split("–");
+    const i = GRADES.indexOf(a), j = b ? GRADES.indexOf(b) : i, p = GRADES.indexOf(picked);
+    return p >= i && p <= j;
+  };
   return table(mergeGradeRows(rows), [{ key: "grade", label: "Grade", render: (r) => gradeCell(String(r.grade)) },
-    ...keys.map((k) => ({ key: k, label: k[0].toUpperCase() + k.slice(1), num: true })),
-    ...bonusKeys.map((k) => ({ key: `b_${k}`, label: `${bonusLabel(k).replace(/^./, (x) => x.toUpperCase())} (bonus)` }))]);
+    ...keys.map((k): Column => ({ key: k, label: k[0].toUpperCase() + k.slice(1), num: true,
+      render: (r) => withPrefixPlus(r[k], r[`p_${k}`], cfg.prefix) })),
+    ...bonusKeys.map((k) => ({ key: `b_${k}`, label: `${bonusLabel(k).replace(/^./, (x) => x.toUpperCase())} (bonus)` }))],
+  (r) => (holds(String(r.grade)) ? "grade-picked" : ""));
 }
+
+/** U80: a stat cell with the prefix's flat bonus after it, in green ("123 +6"); the plain number without one. */
+function withPrefixPlus(v: unknown, plus: unknown, prefix: number): HTMLElement | string {
+  const base = typeof v === "number" ? fmt.format(v) : "";
+  if (typeof plus !== "number" || !plus) return base;
+  return el("span", { class: "nowrap" }, base, " ",
+    el("span", { class: "pfx-plus", title: `[${prefixTag(prefix)}]: ${plus > 0 ? "+" : "−"}${fmt.format(Math.abs(plus))} from the prefix` },
+      `${plus > 0 ? "+" : "−"}${fmt.format(Math.abs(plus))}`));
+}
+
+/** U80: the Rolled item section's "?". */
+const ROLL_HELP = [
+  "One item as a craft makes it at the grade, ascension, prefix and suffix picked above: the bonus stats are rolled in their range.",
+  "Randomize rolls them again. Add to inventory puts this item in the inventory of the save open on this site (never in the file itself).",
+];
 
 /** U49: the grade table follows the page's configuration (its Ascension, Prefix and Suffix pickers at the top). */
 const gradeHelp = (cfg: ItemConfig) => [
   `Freshly crafted by a level-60 crafter at ascension ${cfg.asc}, ${modCount(cfg)
     ? "then the prefix and suffix picked above added as the game adds them (a prefix adds its stats, a suffix raises the base stats)"
     : "no prefix or suffix"}.`,
-  "Bonus stats roll in the range shown. Trinkets carry bonus stats only."];
+  "A prefix that adds to one of the item's own stats shows as a green +N in that column.",
+  "Bonus stats roll in the range shown. Trinkets carry bonus stats only. The marked row is the grade picked above."];
 
 // ---------------------------------------------------------------- configuration (U49)
 /**
@@ -543,7 +581,8 @@ function configBar(type: string, id: number, start: ItemConfig, onChange: (c: It
   const ascs = validAscs(type, id).filter((a) => !a || a === start.asc || ascShown(type, id, a));
   const prefixes = validPrefixes(type, id);
   const topSuffixes = validSuffixes(type, id, Math.max(0, ...validAscs(type, id)));
-  if (ascs.length < 2 && !prefixes.length && !topSuffixes.length) return null;
+  const graded = type === "equipment"; // U80: equipment pages pick a grade too
+  if (!graded && ascs.length < 2 && !prefixes.length && !topSuffixes.length) return null;
   const cur = { ...start };
   const emit = () => {
     history.replaceState(history.state, "", configRoute(type, id, cur));
@@ -568,6 +607,14 @@ function configBar(type: string, id: number, start: ItemConfig, onChange: (c: It
         emit();
       });
     fields.push(segField(statLink("essence", "Ascension"), seg, "cls-asc cfg-asc"));
+  }
+  if (graded) {
+    const seg = segmented(`cfg-grade-${type}`, "Grade", ITEM_GRADES.map((g) => ({ value: String(g), label: gradeBadge(GRADES[g - 1]), cls: "grade-opt", title: `Grade ${GRADES[g - 1]}` })),
+      String(cur.grade ?? DEFAULT_GRADE), (v) => {
+        cur.grade = Number(v);
+        emit();
+      });
+    fields.push(segField(statLink("craft", "Grade"), seg, "cls-asc cfg-grade"));
   }
   const pick = (label: string, s: HTMLSelectElement) => el("label", { class: "cfg-pick" }, el("span", { class: "seg-label" }, label), s);
   if (prefixes.length) {
@@ -611,8 +658,8 @@ function modifierFacts(type: string, id: number, cfg: ItemConfig): FactCard[] {
  * A configurable page: crumbs, the title, the pickers, then `body` drawn for the configuration (again on each change;
  * the document title follows the h1).
  */
-function configuredPage(type: string, id: number, query: URLSearchParams, crumbsEl: HTMLElement, body: (cfg: ItemConfig) => (Node | string)[], cls = "",
-  actions?: (cfg: ItemConfig) => HTMLElement[]): HTMLElement {
+function configuredPage(type: string, id: number, query: URLSearchParams, crumbsEl: HTMLElement, body: (cfg: ItemConfig, redraw: () => void) => (Node | string)[], cls = "",
+  actions?: (cfg: ItemConfig, redraw: () => void) => HTMLElement[]): HTMLElement {
   let cfg = CONFIG_TYPES.has(type) ? parseConfig(type, id, query) : { ...NO_CONFIG };
   const h1 = el("h1");
   // U60: the title shares its line with the page's "Fight in simulator" button (drawn again with the configuration)
@@ -621,8 +668,8 @@ function configuredPage(type: string, id: number, query: URLSearchParams, crumbs
   const holder = el("div", { class: "cfg-body" });
   const draw = () => {
     h1.replaceChildren(configTitle(type, id, cfg));
-    acts.replaceChildren(...(actions?.(cfg) ?? []));
-    holder.replaceChildren(...body(cfg));
+    acts.replaceChildren(...(actions?.(cfg, draw) ?? []));
+    holder.replaceChildren(...body(cfg, draw));
   };
   const bar = CONFIG_TYPES.has(type) ? configBar(type, id, cfg, (c) => {
     cfg = c;
@@ -650,11 +697,19 @@ function itemPage(type: string, id: number, query = new URLSearchParams()): HTML
     return hiddenPage([ITEM_TYPE_PLURALS[type], listHref], itemName(type, id) ?? it.name, "", needsOf(type as ContentKind, id));
   }
   // U49: equipment and consumables open on the ascension, prefix and suffix of the URL (#/item/equipment/5?asc=1&suffix=3)
-  return configuredPage(type, id, query, crumbs([ITEM_TYPE_PLURALS[type], listHref], itemName(type, id) ?? it.name), (cfg) => itemBody(type, id, cfg));
+  // U80: equipment also on its grade (?grade=5), with Randomize, Add to inventory and Remove from inventory on the
+  // title's line; the item they add is rolled with `seed` (1 until Randomize), shown in the "Rolled item" section.
+  const roll = { seed: 1 };
+  const equip = type === "equipment";
+  return configuredPage(type, id, query, crumbs([ITEM_TYPE_PLURALS[type], listHref], itemName(type, id) ?? it.name), (cfg) => itemBody(type, id, cfg, roll.seed), "",
+    equip ? (cfg, redraw) => inventoryActions(id, cfg, roll.seed, () => {
+      roll.seed = newSeed();
+      redraw();
+    }) : undefined);
 }
 
-/** An item page under its title and pickers, for one configuration (U49). */
-function itemBody(type: string, id: number, cfg: ItemConfig): (Node | string)[] {
+/** An item page under its title and pickers, for one configuration (U49); U80: `seed`, the rolled item's. */
+function itemBody(type: string, id: number, cfg: ItemConfig, seed = 1): (Node | string)[] {
   const it = item(type, id);
   // R1 F18: no lead line when the Effect card says the same ("Restores 40 health" beside "+40 HP")
   const effect = type === "consumable" && Object.keys(it.stat ?? {}).length > 0;
@@ -675,6 +730,10 @@ function itemBody(type: string, id: number, cfg: ItemConfig): (Node | string)[] 
     ]),
   ];
   if (grades) kids.push(sectionHelp(section("Stats by grade", grades), gradeHelp(cfg), [statLink("item-stats")]));
+  if (type === "equipment") {
+    const rolled = rolledItem(id, cfg, seed);
+    if (rolled) kids.push(sectionHelp(section("Rolled item", rolled), ROLL_HELP, [statLink("item-stats")]));
+  }
   // R2-D F54: an empty Drops ends the page as one muted line ("Drops · Not dropped…")
   const empty: [string, string][] = [];
   // Sources in content the visitor hides (a Frentir enemy, a map without Scribe) are counted, not listed.

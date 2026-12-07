@@ -54,7 +54,7 @@ test("URL: values the object can't take are dropped (never a broken page)", () =
   assert.deepEqual(parseConfig("map", MAP, "suffix=17"), NO_CONFIG); // *1 needs an asc-1 map
   assert.deepEqual(parseConfig("map", MAP, "asc=1&suffix=17"), { asc: 1, prefix: 0, suffix: 17 });
   assert.deepEqual(parseConfig("map", MAP, "asc=x&prefix=1.5"), NO_CONFIG);
-  assert.deepEqual(parseConfig("equipment", TRINKET, "prefix=1&suffix=1"), { asc: 0, prefix: 1, suffix: 0 }); // no suffix on a trinket
+  assert.deepEqual(parseConfig("equipment", TRINKET, "prefix=1&suffix=1"), { asc: 0, prefix: 1, suffix: 0, grade: 3 }); // no suffix on a trinket; U80: the default grade
   assert.deepEqual(parseConfig("material", 33, "asc=1"), NO_CONFIG);
   assert.deepEqual(normaliseConfig("consumable", 1, { asc: 2, prefix: 3, suffix: 3 }), { asc: 2, prefix: 0, suffix: 0 });
   assert.equal(configHref("map", LEVEL70, { prefix: 1, suffix: 1 }), "wiki.html#/map/28");

@@ -7,6 +7,8 @@
  * applyOverlay merges it into a decoded save (edits over the save's heroes, created heroes appended); tools/save.ts
  * loadSaveText runs it on every page through setSaveRawHook (save-source.ts installs overlayHook and names the save
  * being loaded with setActiveSave), so the Simulator, Solver, Levelling, Farming and Profit use the edited heroes.
+ * U80: the same overlay also keeps the inventory items added or removed from a wiki item page (`inventory`) and the
+ * crafter levels set in the Crafters tab (`crafters`); save-edits.ts makes those changes.
  * Reset = the hero's edit dropped; Delete = a created hero dropped. Storage can be missing or blocked: reads give an
  * empty overlay, writes do nothing (the edit then lasts until the page is left).
  */
@@ -24,11 +26,18 @@ export const CREATED_ID_BASE = 1000;
 export interface HeroOverlay {
   edits: Record<string, Any>;
   created: Any[];
+  /** U80: inventory changes: compact strings added, and compact strings of the save's items taken out (one each). */
+  inventory?: { added: string[]; removed: string[] };
+  /** U80: crafter levels set in the Crafters tab, per crafter id (the raw crafter's level, ascLevel, prestigeLevel). */
+  crafters?: Record<string, CrafterLevels>;
 }
+/** U80: the raw crafter fields the Crafters tab edits. */
+export interface CrafterLevels { level: number; ascLevel: number; prestigeLevel: number }
 export type HeroMark = "created" | "modified" | null;
 
 export const emptyOverlay = (): HeroOverlay => ({ edits: {}, created: [] });
-const isEmpty = (o: HeroOverlay) => !Object.keys(o.edits).length && !o.created.length;
+const isEmpty = (o: HeroOverlay) => !Object.keys(o.edits).length && !o.created.length && !o.inventory?.added.length
+  && !o.inventory?.removed.length && !Object.keys(o.crafters ?? {}).length;
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const local = (): Store | undefined => {
   try {
@@ -45,7 +54,18 @@ export function readOverlay(saveName: string, storage: Store | undefined = local
     if (!v || typeof v !== "object") return emptyOverlay();
     const edits = v.edits && typeof v.edits === "object" && !Array.isArray(v.edits) ? v.edits : {};
     const created = Array.isArray(v.created) ? v.created.filter((h: Any) => h && typeof h === "object" && Number.isFinite(Number(h.id))) : [];
-    return { edits, created };
+    const strings = (a: unknown): string[] => (Array.isArray(a) ? a.filter((x) => typeof x === "string") : []);
+    const inv = v.inventory && typeof v.inventory === "object" ? { added: strings(v.inventory.added), removed: strings(v.inventory.removed) } : null;
+    const crafters: Record<string, CrafterLevels> = {};
+    if (v.crafters && typeof v.crafters === "object") {
+      for (const [k, c] of Object.entries<Any>(v.crafters)) {
+        if (c && [c.level, c.ascLevel, c.prestigeLevel].every((x) => Number.isFinite(Number(x)))) {
+          crafters[k] = { level: Number(c.level), ascLevel: Number(c.ascLevel), prestigeLevel: Number(c.prestigeLevel) };
+        }
+      }
+    }
+    return { edits, created, ...(inv && (inv.added.length || inv.removed.length) ? { inventory: inv } : {}),
+      ...(Object.keys(crafters).length ? { crafters } : {}) };
   } catch {
     return emptyOverlay();
   }
@@ -66,6 +86,27 @@ export function writeOverlay(saveName: string, o: HeroOverlay, storage: Store | 
 /** A decoded save with the overlay merged in (a new object: `raw` and its heroes are left as they are). */
 export function applyOverlay(raw: Any, o: HeroOverlay): Any {
   if (!raw || !Array.isArray(raw.hero) || isEmpty(o)) return raw;
+  const out = { ...raw, hero: mergeHeroes(raw, o) };
+  if (o.inventory) out.inventory = mergeInventory(raw.inventory, o.inventory);
+  if (o.crafters && Array.isArray(raw.crafter)) {
+    out.crafter = raw.crafter.map((c: Any) => (c && o.crafters![String(c.id)] ? { ...c, ...o.crafters![String(c.id)] } : c));
+  }
+  return out;
+}
+
+/** U80: the save's inventory without the removed strings (one occurrence each), then the added ones. */
+export function mergeInventory(list: unknown, inv: { added: string[]; removed: string[] }): unknown[] {
+  const left = new Map<string, number>();
+  for (const r of inv.removed) left.set(r, (left.get(r) ?? 0) + 1);
+  const kept = (Array.isArray(list) ? list : []).filter((c) => {
+    const n = typeof c === "string" ? left.get(c) ?? 0 : 0;
+    if (n > 0) left.set(c as string, n - 1);
+    return n === 0;
+  });
+  return [...kept, ...inv.added];
+}
+
+function mergeHeroes(raw: Any, o: HeroOverlay): Any[] {
   const own = new Set(raw.hero.map((h: Any) => Number(h?.id)));
   const hero = raw.hero.map((h: Any) => {
     const e = h ? o.edits[String(h.id)] : undefined;
@@ -73,7 +114,7 @@ export function applyOverlay(raw: Any, o: HeroOverlay): Any {
   });
   // a created hero whose id the save took since (a later hire) stays out rather than doubling it
   for (const c of o.created) if (!own.has(Number(c.id))) hero.push(structuredClone(c));
-  return { ...raw, hero };
+  return hero;
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -99,25 +140,25 @@ export function saveHero(o: HeroOverlay, base: Any | undefined, edited: Any): He
     const created = o.created.filter((h) => Number(h.id) !== id);
     const at = o.created.findIndex((h) => Number(h.id) === id);
     created.splice(at < 0 ? created.length : at, 0, structuredClone(edited));
-    return { edits: o.edits, created };
+    return { ...o, edits: o.edits, created };
   }
   const edits = { ...o.edits };
   const p = patchOf(base, edited);
   if (Object.keys(p).length) edits[String(id)] = p;
   else delete edits[String(id)];
-  return { edits, created: o.created };
+  return { ...o, edits, created: o.created };
 }
 
 /** Reset: the save hero back to the save's state. */
 export function resetHero(o: HeroOverlay, id: unknown): HeroOverlay {
   const edits = { ...o.edits };
   delete edits[String(id)];
-  return { edits, created: o.created };
+  return { ...o, edits, created: o.created };
 }
 
 /** Delete: a created hero gone. */
 export const deleteHero = (o: HeroOverlay, id: unknown): HeroOverlay =>
-  ({ edits: o.edits, created: o.created.filter((h) => Number(h.id) !== Number(id)) });
+  ({ ...o, edits: o.edits, created: o.created.filter((h) => Number(h.id) !== Number(id)) });
 
 /** The id of the next created hero: above every save and created hero, CREATED_ID_BASE at least. */
 export function nextHeroId(raw: Any, o: HeroOverlay): number {

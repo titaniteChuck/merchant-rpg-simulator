@@ -35,7 +35,15 @@ export interface ItemConfig {
   asc: number;
   prefix: number;
   suffix: number;
+  /**
+   * U80: equipment only, the grade the page's item is made at (1..5 = D..S; DEFAULT_GRADE when the URL has none). The
+   * Stats by grade table marks its row; Randomize and Add to inventory make the item at it.
+   */
+  grade?: number;
 }
+/** U80: an equipment page's grade when the URL has none (B), and the grades it offers (D..S). */
+export const DEFAULT_GRADE = 3;
+export const ITEM_GRADES = [1, 2, 3, 4, 5];
 export const NO_CONFIG: Readonly<ItemConfig> = Object.freeze({ asc: 0, prefix: 0, suffix: 0 });
 
 /** The item types whose details pages take a configuration. */
@@ -83,7 +91,8 @@ export function normaliseConfig(type: string, id: number, cfg: Partial<ItemConfi
   const asc = validAscs(type, id).includes(int(cfg.asc)) ? int(cfg.asc) : 0;
   const prefix = validPrefixes(type, id).includes(int(cfg.prefix)) ? int(cfg.prefix) : 0;
   const suffix = validSuffixes(type, id, asc).includes(int(cfg.suffix)) ? int(cfg.suffix) : 0;
-  return { asc, prefix, suffix };
+  if (type !== "equipment" || !itemOf(type, id)) return { asc, prefix, suffix };
+  return { asc, prefix, suffix, grade: ITEM_GRADES.includes(int(cfg.grade)) ? int(cfg.grade) : DEFAULT_GRADE };
 }
 
 export const isPlain = (cfg: ItemConfig): boolean => !cfg.asc && !cfg.prefix && !cfg.suffix;
@@ -94,13 +103,16 @@ export const modCount = (cfg: ItemConfig): number => Number(cfg.prefix > 0) + Nu
 /** The query of a configuration: "" when plain, else "?asc=1&prefix=20&suffix=5" (only the values set). */
 export function configQuery(cfg: Partial<ItemConfig> = {}): string {
   const parts = (["asc", "prefix", "suffix"] as const).filter((k) => Number(cfg[k]) > 0).map((k) => `${k}=${Number(cfg[k])}`);
+  // U80: an equipment page's grade, when not the default
+  if (cfg.grade !== undefined && ITEM_GRADES.includes(Number(cfg.grade)) && Number(cfg.grade) !== DEFAULT_GRADE) parts.push(`grade=${Number(cfg.grade)}`);
   return parts.length ? `?${parts.join("&")}` : "";
 }
 
 /** A query string or URLSearchParams read into a configuration valid for the item. */
 export function parseConfig(type: string, id: number, query: URLSearchParams | string = ""): ItemConfig {
   const q = typeof query === "string" ? new URLSearchParams(query.replace(/^\?/, "")) : query;
-  return normaliseConfig(type, id, { asc: Number(q.get("asc") ?? 0), prefix: Number(q.get("prefix") ?? 0), suffix: Number(q.get("suffix") ?? 0) });
+  return normaliseConfig(type, id, { asc: Number(q.get("asc") ?? 0), prefix: Number(q.get("prefix") ?? 0), suffix: Number(q.get("suffix") ?? 0),
+    grade: Number(q.get("grade") ?? DEFAULT_GRADE) });
 }
 
 /** The wiki route of an item's details page: "#/map/22", "#/item/equipment/5". */
@@ -402,10 +414,11 @@ export function enemyRunMap(questId: number, grade: number, visible: (map: numbe
  * A freshly crafted item (crafter level 60, seed 1: tools' makeItem) at a grade and ascension, then its prefix and suffix
  * applied as the game does after a craft or an enchant (Item:applyPrefix / applySuffix with isNew: the prefix adds its
  * stats, the suffix scales the base stats it names). The same base roll with or without modifiers. Null on an error.
+ * U80: another `seed` rolls the bonus stats again (the wiki's Randomize).
  */
-export function equipmentAt(id: number, grade: number, cfg: ItemConfig): Any | null {
+export function equipmentAt(id: number, grade: number, cfg: ItemConfig, seed = 1): Any | null {
   try {
-    const made: Any = api.makeItem(id, grade, cfg.asc, 60, 1);
+    const made: Any = api.makeItem(id, grade, cfg.asc, 60, seed);
     if (cfg.prefix) {
       made.prefix = cfg.prefix;
       made.applyPrefix(true);
@@ -419,6 +432,12 @@ export function equipmentAt(id: number, grade: number, cfg: ItemConfig): Any | n
     return null;
   }
 }
+
+/**
+ * U80: the flat prefix stats that raise one of an item's own stats (Hero bonusStatNames: atkBns adds to the hero's Atk
+ * as the weapon's atk does): the grade table shows them as "+N" in that stat's cells, not as a column.
+ */
+export const PREFIX_CORE: Readonly<Record<string, string>> = { atkBns: "atk", matkBns: "matk", accBns: "acc", critBns: "crit", defBns: "def", mdefBns: "mdef" };
 
 /** The stats a prefix adds to an item ({ atkBns: 2 }). */
 export const prefixStats = (p: number): Record<string, number> => ({ ...(prefixData(p)?.stats ?? {}) });

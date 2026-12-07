@@ -12,7 +12,7 @@ import { languageReady, onLanguageChange, rerenderKeeping } from "./language.ts"
 import { ITEM_TYPE_PLURALS, itemName as shownItemName } from "./names.ts";
 import {
   $, apBadge, ascLevel, ascSwatch, bar, bySlot, clickableRow, type Column, duration, el, fmt, GEAR_SLOT_ICONS, GEAR_SLOT_NAMES, gearGrid, gold, gradeBadge,
-  heroAsc, lv, pill, type Row as Cells, segmented, table, withAsc,
+  heroAsc, lv, pill, type Row as Cells, segmented, select, table, withAsc,
 } from "./dom.ts";
 import { radar, type RadarAxis } from "./radar.ts";
 import { initSaveSource, type SaveSource } from "./save-source.ts";
@@ -31,6 +31,8 @@ import { classIds, newHeroRaw } from "./hero-edit.ts";
 import { type EditHooks, type EditSession, gearEditor, headEditor, skillsEditor } from "./save-hero-edit.ts";
 import { heroActions, markPill, radarWithDiff, rawView, statGridDiff } from "./save-hero-page.ts";
 import { floatRadar } from "./save-hero-float.ts";
+import { MAX_CRAFTER_LEVEL, saveTitle, setCrafterLevel, shownLevels, withCrafter, writeSaveTitle } from "./save-edits.ts";
+import { keptSave, rememberSaveName } from "./save-menu.ts";
 
 let dataReady: Promise<void> | null = null;
 function loadData(): Promise<void> {
@@ -399,12 +401,17 @@ function renderMaps(sv: Save): HTMLElement {
 function renderCrafters(sv: Save): HTMLElement {
   const rows = crafterRows(sv);
   if (!rows.length) return el("p", { class: "muted" }, "No crafters in this save.");
+  // U80: each level is a dropdown (crafterLevelSelect); the ids in the rows' order (crafterRows sorts by id)
+  const ids = [...sv.crafters.keys()].sort((x, y) => x - y);
+  const idOf = new Map(rows.map((r, i) => [String(r.crafter), ids[i]]));
   // The item each crafter works on (same order as crafterRows), linked and outlined for its ascension.
   const jobs = [...sv.crafters.entries()].sort(([x], [y]) => x - y)
     .map(([, c]) => (c.isCrafting && typeof c.isCrafting === "object" ? c.isCrafting : null));
   const jobOf = new Map(rows.map((r, i) => [String(r.crafter), jobs[i]]));
   /** A crafter level for items of one ascension, outlined like those items; "—" before the crafter reaches it. */
   const levelCell = (key: string, asc: number) => (r: Cells) => {
+    const id = idOf.get(String(r.crafter));
+    if (id !== undefined && base) return crafterLevelSelect(id, String(r.crafter), asc as 0 | 1 | 2);
     const v = r[key];
     if (v === null || v === undefined || v === "") return el("span", { class: "muted", title: "Not reached yet: the crafter can't make items of this ascension." }, "—");
     return withAsc(el("span", { class: "nowrap" }, fmt.format(Number(v))), asc);
@@ -413,8 +420,12 @@ function renderCrafters(sv: Save): HTMLElement {
   const levelHeader = (asc: number): [(Node | string)[], string] => [
     [`Asc ${asc}`, el("span", { class: `lvl-asc asc-${asc}`, "aria-hidden": "true" })], `Level for ascension-${asc} items`];
   const cols: Column[] = [
-    { key: "crafter", label: "Crafter", render: (r) => el("strong", {}, String(r.crafter)) },
-    { key: "level", label: "Lvl", num: true },
+    { key: "crafter", label: "Crafter", render: (r) => {
+      const id = idOf.get(String(r.crafter));
+      const edited = id !== undefined && overlay?.crafters?.[String(id)];
+      return el("span", { class: "nowrap" }, el("strong", {}, String(r.crafter)), ...(edited ? [" ", crafterMark(id!)] : []));
+    } },
+    { key: "level", label: "Lvl", num: true, render: levelCell("level", 0) },
     { key: "asc1_level", label: "Asc 1", num: true, render: levelCell("asc1_level", 1) },
     { key: "asc2_level", label: "Asc 2", num: true, render: levelCell("asc2_level", 2) },
     { key: "crafting", label: "Working on", render: (r) => {
@@ -435,7 +446,89 @@ export const CRAFTER_HELP = [
   "Lvl: the crafter's level, used for items of ascension 0.",
   "Asc 1, Asc 2: each crafter has its own level per ascension. Crafting items of its current ascension uses that level (it restarts at 1 when the crafter ascends).",
   "Above that level, it can only craft them one ascension lower. \"—\": the crafter hasn't reached that ascension.",
+  "Pick a level to change it here (the save file is unchanged). A crafter ascends at level 60, so a level in Asc 1 or Asc 2 puts the columns before it at 60.",
 ];
+
+/**
+ * U80: one crafter level as a dropdown: Lvl 1–60, Asc 1 and Asc 2 "—" (not reached) then 1–60. A change goes to the
+ * overlay (save-edits setCrafterLevel: an ascension level puts the columns before it at 60) and the tab is drawn again.
+ */
+function crafterLevelSelect(id: number, name: string, column: 0 | 1 | 2): HTMLElement {
+  const c = current?.sv.crafters.get(id) ?? {};
+  const value = shownLevels(c)[column];
+  const levels = Array.from({ length: MAX_CRAFTER_LEVEL }, (_, i): [string, string] => [String(i + 1), String(i + 1)]);
+  const label = column === 0 ? `${name}: level` : `${name}: level at ascension ${column}`;
+  const key = `crafter-${id}-${column}`;
+  const s = select({ class: `crafter-lvl lvl-col-${column}`, "aria-label": label, "data-focus-key": key }, [...(column ? [["", "—"] as [string, string]] : []), ...levels]);
+  s.value = value === null ? "" : String(value);
+  s.addEventListener("change", () => {
+    if (!overlay || !base) return;
+    const next = setCrafterLevel(c, column, s.value === "" ? null : Number(s.value));
+    const saved = (base.raw.crafter ?? []).find((x: { id: unknown }) => Number(x?.id) === id);
+    commit(withCrafter(overlay, id, saved, next));
+    redrawDetail(key);
+  });
+  return column ? withAsc(el("span", { class: "nowrap" }, s), column, value === null ? "—" : String(value)) : s;
+}
+
+/** U80: an edited crafter's "edited" pill and its reset (back to the save's levels). */
+function crafterMark(id: number): HTMLElement {
+  const b = el("button", { type: "button", class: "pill he-mark he-modified crafter-reset", title: "Edited on this site: click to go back to the save's levels" }, "edited ↺");
+  b.addEventListener("click", () => {
+    if (!overlay) return;
+    const crafters = { ...(overlay.crafters ?? {}) };
+    delete crafters[String(id)];
+    const next: HeroOverlay = { ...overlay, crafters };
+    if (!Object.keys(crafters).length) delete next.crafters;
+    commit(next);
+    redrawDetail();
+  });
+  return b;
+}
+
+// ---------------------------------------------------------------- U80: the save's name above the Save pages' row
+/**
+ * The save's title, an editable text field (the pen only hints that it is one), put above the Save pages' row under
+ * the top bar (nav.ts .subnav). The title is kept per save file (save-edits writeSaveTitle); empty goes back to the
+ * file name. The Save menu's chip and the other pages follow it.
+ */
+function mountSaveTitle(): void {
+  document.querySelector(".save-title-row")?.remove();
+  if (!base) return;
+  const name = base.name;
+  const input = el("input", { type: "text", class: "save-title-input", value: saveTitle(name), "aria-label": "Save name", maxlength: "60",
+    autocomplete: "off", spellcheck: "false", title: `The name of this save on this site (file: ${name})` }) as HTMLInputElement;
+  input.value = saveTitle(name);
+  const fit = () => (input.style.width = `${Math.max(6, input.value.length + 1)}ch`);
+  fit();
+  input.addEventListener("input", fit);
+  const keep = () => {
+    writeSaveTitle(name, input.value);
+    input.value = saveTitle(name);
+    fit();
+    showTitle(input.value);
+  };
+  input.addEventListener("change", keep);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") input.blur();
+    else if (e.key === "Escape") {
+      input.value = saveTitle(name);
+      fit();
+      input.blur();
+    }
+  });
+  const row = el("div", { class: "save-title-row" }, el("label", { class: "save-title" }, input, el("span", { class: "save-title-pen", "aria-hidden": "true" }, "✎")));
+  const nav = document.querySelector('.subnav[data-section="save"]');
+  if (nav) nav.before(row);
+  else $("#save-status").before(row);
+}
+
+/** The new title in the Save chip and for the other pages (save-menu rememberSaveName). */
+function showTitle(title: string): void {
+  const kept = keptSave();
+  rememberSaveName({ name: title, savedAt: kept?.savedAt ?? Date.now() });
+  document.querySelectorAll(".save-chip-name").forEach((e) => (e.textContent = title));
+}
 
 // ---------------------------------------------------------------- page
 /**
@@ -479,6 +572,7 @@ function render(raw: Save["raw"], fileName: string): void {
   session = null;
   merge();
   markLoaded(true);
+  mountSaveTitle();
   route();
 }
 
@@ -604,8 +698,10 @@ function init(): void {
       overlay = null;
       session = null;
       markLoaded(false);
+      mountSaveTitle(); // U80: the title goes with the save
       route(); // the wizard stays when it is open
     },
+    allowCreate: true, // U80: "Create save" beside the file picker
     menuExtras: () => ({ title: "Export (CSV)", items: csvExports() }),
   });
   route(); // the wizard (save.html#open) shows before any save is loaded

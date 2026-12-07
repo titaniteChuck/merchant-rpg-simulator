@@ -2,7 +2,7 @@
 type: Tool
 title: Website
 description: GitHub Pages site that exposes the tools in the browser, and the public-repo rules behind it.
-timestamp: 2026-11-26
+timestamp: 2026-12-07
 ---
 
 # Website
@@ -241,6 +241,25 @@ flowchart LR
   - Tests: `web/test/save-u78.test.ts` (overlay merge, storage, hook, reset, delete, create defaults, level and skill
     rules, engine stats, compact round trip of the save's items, item table filter and sort, picker resets, stat diff
     text and tones, radar rescaling and layer order, actions, float rule). CSS block `U78`.
+- Saves made and changed on the site (U80, `web/src/ui/save-edits.ts`, pure apart from its storage). The save file is
+  still never changed: everything goes to the save's overlay (`hero-overlay.ts`, two more parts) or beside it.
+  - Create save: with no save loaded, the save viewer's picker row (and the no-save Save menu) has "✨ Create save"
+    (`initSaveSource` option `allowCreate`). It loads a new save in the game's encoding (`newSaveText`: no heroes, an
+    empty inventory, the eight crafters at level 1, 0 gold, Standard) as a file named "New save", whose overlay and
+    title are cleared first. It is kept in this browser only (no Reload; Forget deletes it).
+  - The save's name: an editable text field above the Save pages' row (`.save-title-row` before `.subnav`), a pen
+    after it as a hint (not a button). Enter or leaving the field keeps it per save file name (localStorage
+    `merchant:save-title:<name>`, `writeSaveTitle`); empty goes back to the file name, Escape cancels. The Save chip,
+    the menu head and the other pages (`rememberSaveName`) show the title.
+  - Crafters tab: Lvl, Asc 1 and Asc 2 are dropdowns (1–60; the ascensions also "—", not reached). A level in Asc 1
+    or Asc 2 puts the columns before it at 60 (a crafter ascends at 60: `obj.Crafter:prestigeUp`); Lvl below 60 on
+    an ascended crafter, or "—", takes the ascension off (`setCrafterLevel`). Changes go to the overlay's `crafters`
+    (the raw `level`, `ascLevel`, `prestigeLevel`; none kept once back to the save's); an edited crafter has an
+    "edited ↺" pill that resets it.
+  - Inventory: the overlay's `inventory` holds the compact strings added and the save's strings taken out (one
+    occurrence each, `mergeInventory`); the wiki's equipment pages make those changes (see the wiki's configured
+    pages). Every page that merges the overlay (all but Profit) sees them.
+  - Tests: `web/test/save-u80.test.ts`. CSS block `U80`.
 
 ## Battle simulator
 
@@ -1580,6 +1599,18 @@ Two pages since U41, one code: the Simulator, `site/battle.html` + entry `web/sr
 - Configured details pages (U49, `web/src/ui/wiki-config.ts`): map, equipment and consumable pages show the object
   with an ascension, prefix and suffix picked in a bar under the title (`configBar` in `wiki.ts`: Ascension as the
   class page's tier chips, Prefix and Suffix as selects, "None" first; CSS block `U49`).
+  - Equipment pages (U80): a Grade picker too (D … S, `?grade=5`; B when the URL has none, the clean URL). The
+    "Stats by grade" table stays and marks the picked grade's row (a merged "D–S" row when it holds it). A flat prefix
+    stat that raises one of the item's own stats (atkBns, matkBns, accBns, critBns, defBns, mdefBns on an item that has
+    that stat: `PREFIX_CORE`, the hero adds both to the same stat) is a green "+N" in that stat's cells instead of a
+    "(bonus)" column; others (HP, %, luck…) keep their column. A "Rolled item" section shows one item at the picked
+    configuration (`equipmentAt` with a seed, 1 until "🎲 Randomize" rolls the bonus stats again). On the title line:
+    Randomize, "➕ Add to inventory" (the rolled item into the kept save's inventory; disabled without a save) and
+    "➖ Remove from inventory" (only when the inventory holds the item: same id, grade, ascension, prefix and suffix;
+    an item added here goes first). Before adding, `craftCheck` asks whether the save's crafters can make it
+    (`obj.Crafter`: its crafter at the item level, and at the ascension the crafter's level for it); when not, a
+    dialog asks "You cannot craft this item yet, do you still want to add it to the inventory ?" with the reason and
+    a "Don't show again" box (localStorage `merchant:skip-craft-warning`). Module `web/src/ui/wiki-inventory.ts`.
   - Who takes what: ascension from `itemAscLevels` (equipment and consumables 0–2, maps 0–1, `lockPrestige` 0 only;
     asc 1–2 only when the visitor sees them, or the URL asks for it). Prefix and suffix on equipment and maps up to
     level 60 (a gem / rune band), not on Worn items: every one of the 43 prefixes (the Enchanter's pool depends on its

@@ -67,7 +67,7 @@ test("F09 / F10: one-line head, expansions folded, the same head and Open label 
   const menu = src("save-menu.ts"), xp = src("expansion-menu.ts"), source = src("save-source.ts");
   assert.match(menu, /export function menuHead[\s\S]*?class: "muted small save-menu-head", title: tooltip/);
   assert.doesNotMatch(source, /el\("br"\)/);
-  assert.match(source, /menuHead\(name, savedAt,/);
+  assert.match(source, /menuHead\(shown, savedAt,/); // U80: the save's title (saveTitle)
   // Expansions and exports as folded submenus.
   assert.match(xp, /export function expansionsFold[\s\S]*?foldGroup\("Expansions", menu, expansionMenuSection\(\{ title: false \}\)\)/);
   assert.match(source, /foldGroup\(x\.title, menu,/);
@@ -85,7 +85,7 @@ test("F10 / F11: the kept save's name is stored and read back safely", () => {
   assert.deepEqual(parseKeptSave(JSON.stringify({ name: "Slot2Data.txt" })), { name: "Slot2Data.txt", savedAt: 0 });
   for (const bad of [null, undefined, "", "{", "null", "42", JSON.stringify({ name: "" }), JSON.stringify({ name: 3 })]) assert.equal(parseKeptSave(bad), null, String(bad));
   const source = src("save-source.ts");
-  assert.match(source, /rememberSaveName\(\{ name, savedAt \}\)/);
+  assert.match(source, /rememberSaveName\(\{ name: saveTitle\(name\), savedAt \}\)/); // U80: the save's title
   assert.match(source, /if \(!loaded\) \{\s*rememberSaveName\(null\);/);
   // Today: the time only; another day: the date too.
   const now = new Date(2026, 10, 24, 23, 50), t = new Date(2026, 10, 24, 23, 45).getTime();

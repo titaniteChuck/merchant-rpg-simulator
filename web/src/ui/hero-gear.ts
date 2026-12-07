@@ -54,7 +54,7 @@ export function withGear(c: GearConfig, change: Partial<Omit<GearConfig, "id">>)
   const next = { ...c, ...change };
   const ranks = gradeOptions(next.id);
   const grade = ranks.includes(next.grade) ? next.grade : ranks[ranks.length - 1];
-  return { id: next.id, grade, ...normaliseConfig("equipment", next.id, next) };
+  return { id: next.id, ...normaliseConfig("equipment", next.id, next), grade }; // U80: the rank, not the config's default grade
 }
 
 /** A number as Lua's tostring writes it (%.14g): 0.1 stays "0.1", not 0.30000000000000004. */

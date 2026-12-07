@@ -2581,3 +2581,46 @@ button.wiz-choice { width: 100%; font-weight: inherit; line-height: inherit; }
 .he-pick-item { padding: 2px 4px; border: 0; background: none; text-align: left; font-weight: 650; }
 .he-bonus { color: var(--muted); font-size: 0.85rem; }
 /* end U78 */
+
+/* U80 */
+/* wiki equipment page: the grade picker, the picked grade's row, a prefix's "+N" in the stat cells */
+#wiki .wiki-config .cfg-grade { margin: 0; justify-content: flex-start; }
+.cfg-grade .seg-opt { padding: 3px 8px; }
+.cfg-grade .seg-opt .grade { pointer-events: none; }
+tr.grade-picked > td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+tr.grade-picked > td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.pfx-plus { color: var(--good); font-weight: 650; font-size: 0.9em; }
+/* the rolled item and the inventory buttons */
+.rolled-stats { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.rolled-stats li { padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+.inv-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.inv-btn { font: inherit; font-size: 0.9rem; background: none; cursor: pointer; color: inherit; }
+.inv-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.inv-btn:disabled:hover { border-color: var(--border); color: inherit; }
+.inv-btn[hidden] { display: none; }
+/* a question with "Don't show again" */
+.confirm-dialog { max-width: min(440px, calc(100vw - 32px)); padding: 18px 20px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--card); color: var(--fg); }
+.confirm-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+.confirm-dialog .confirm-q { margin: 0 0 8px; font-weight: 650; }
+.confirm-opt { display: flex; align-items: center; gap: 6px; margin: 12px 0; font-size: 0.9rem; }
+.confirm-btns { display: flex; justify-content: flex-end; gap: 8px; }
+/* save viewer: the save's name above the Save pages' row */
+.save-title-row { margin: -14px 0 18px; }
+.save-title-row + .subnav { margin-top: 0; }
+html.wiz-open .save-title-row, :root:not([data-save-loaded]) .save-title-row { display: none; }
+.save-title { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; cursor: text; }
+.save-title-input { min-width: 6ch; max-width: calc(100vw - 80px); padding: 2px 6px; margin-left: -6px; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--fg); font: inherit; font-size: 1.5rem; font-weight: 750; }
+.save-title-input:hover { border-color: var(--border); }
+.save-title-input:focus { border-color: var(--accent); background: var(--card); outline: none; }
+.save-title-pen { color: var(--muted); font-size: 1.05rem; }
+.save-title:hover .save-title-pen, .save-title:focus-within .save-title-pen { color: var(--accent); }
+@media (max-width: 760px) {
+  .save-title-row { margin: -12px 0 10px; }
+  .save-title-input { font-size: 1.25rem; }
+}
+/* save viewer: crafter levels as dropdowns */
+.crafter-lvl { padding: 2px 4px; font: inherit; font-variant-numeric: tabular-nums; }
+.crafter-reset { cursor: pointer; font: inherit; font-size: 0.75rem; }
+/* end U80 */

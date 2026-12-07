@@ -57,7 +57,7 @@ test("F18: crafter headers Lvl · Asc 1 · Asc 2, the explanation in a ? on the 
 test("F19: the no-save picker is two buttons and a ?, on every page with a picker", () => {
   assert.match(source, /"📂 Choose save file"/);
   assert.match(source, /"🧪 Example save"/);
-  assert.match(source, /exampleRow\.append\(o\.drop, exampleBtn, helpTip\(PICKER_HELP/);
+  assert.match(source, /exampleRow\.append\(o\.drop, exampleBtn, \.\.\.\(createBtn \? \[createBtn\] : \[\]\), helpTip\(PICKER_HELP/); // U80: "Create save" on the save viewer
   assert.match(source, /PICKER_HELP = \[\s*"Your save file is read by your browser[^"]*never uploaded\."/);
   assert.doesNotMatch(source, /No save at hand\? Use an anonymised one/);
   // The U38 rule still hides the whole row while a kept save loads.

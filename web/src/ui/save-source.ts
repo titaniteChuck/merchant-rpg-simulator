@@ -46,7 +46,8 @@ import { forgetSave, getHandle, getSave, HAS_SAVE_CLASS, putSave, rereadHandle, 
 import { helpTip } from "./wiki-help.ts";
 import { OPEN_HREF } from "./save-wizard.ts";
 import { setSaveRawHook } from "../tools/save.ts";
-import { overlayHook, setActiveSave } from "./hero-overlay.ts";
+import { emptyOverlay, overlayHook, setActiveSave, writeOverlay } from "./hero-overlay.ts";
+import { NEW_SAVE_NAME, newSaveText, saveTitle, writeSaveTitle } from "./save-edits.ts";
 
 /** U46: the Save dropdown's open entries lead to the "Open your save" wizard (save.html#open, save-wizard.ts). */
 export function openWizard(): void {
@@ -112,6 +113,8 @@ export interface SaveSourceOptions {
    * (hero-overlay.ts); default true.
    */
   heroOverlay?: boolean;
+  /** U80: a "Create save" button beside the picker (and in the no-save Save menu): a new, empty save (save viewer). */
+  allowCreate?: boolean;
   /** More entries for the save menu (e.g. the save viewer's CSV exports), asked for each time the menu opens. */
   menuExtras?: () => { title: string; items: { label: string; hint: string; run: () => void }[] };
 }
@@ -163,8 +166,12 @@ export function initSaveSource(o: SaveSourceOptions): SaveSource {
     title: "Load an anonymised real save, to try the tools without your own file" }, "🧪 Example save");
   const exampleRow = el("div", { class: "example-save save-picker" });
   o.drop.before(exampleRow);
-  exampleRow.append(o.drop, exampleBtn, helpTip(PICKER_HELP, "the save file"));
+  // U80: "Create save" (save viewer only): a new, empty save, kept like a picked file named "New save"
+  const createBtn = o.allowCreate ? el("button", { type: "button", class: "secondary create-btn",
+    title: "Start a new, empty save: no heroes, an empty inventory, every crafter at level 1" }, "✨ Create save") : null;
+  exampleRow.append(o.drop, exampleBtn, ...(createBtn ? [createBtn] : []), helpTip(PICKER_HELP, "the save file"));
   exampleBtn.addEventListener("click", () => useExample());
+  createBtn?.addEventListener("click", () => createSave());
   // The one save help, under the example row (R1 F38).
   const help = saveHelp();
   exampleRow.after(help);
@@ -173,6 +180,7 @@ export function initSaveSource(o: SaveSourceOptions): SaveSource {
   const noSaveActions = (): SaveAction[] => [
     { label: "📂 Open your save", hint: "Where your save is, on PC or mobile, and pick it", run: openWizard },
     { label: "🧪 Try the example save", hint: "Load an anonymised real save, to try the tools without your own file", run: () => useExample() },
+    ...(o.allowCreate ? [{ label: "✨ Create save", hint: "Start a new, empty save", run: () => createSave() }] : []),
   ];
 
   const setLoaded = (loaded: boolean) => {
@@ -190,11 +198,12 @@ export function initSaveSource(o: SaveSourceOptions): SaveSource {
 
   /** The top-bar button and its menu. */
   const showChip = async (name: string, savedAt: number) => {
-    const isExample = name === EXAMPLE_NAME;
+    const isExample = name === EXAMPLE_NAME || name === NEW_SAVE_NAME; // no file to read again
+    const shown = saveTitle(name); // U80: the name the visitor gave it
     const canReread = Boolean(await getHandle());
     chip?.remove();
     const menu = el("div", { class: "save-menu", role: "menu", hidden: "" });
-    const button = saveChipButton(name, `Save: ${name}, opened ${age(savedAt)}`);
+    const button = saveChipButton(shown, `Save: ${shown}, opened ${age(savedAt)}`);
     const close = () => {
       menu.hidden = true;
       button.setAttribute("aria-expanded", "false");
@@ -214,13 +223,14 @@ export function initSaveSource(o: SaveSourceOptions): SaveSource {
       el("p", { class: "muted small save-menu-title" }, "Save file"),
       ...(isExample ? [] : [item("⟳ Reload", canReread ? "Read the same file again (after the game saved)" : "Choose the file again", reload)]),
       item(isExample ? "📂 Open your own save" : "📂 Choose another file", "Where your save is, on PC or mobile, and pick it", openWizard),
-      ...(isExample ? [] : [item("🧪 Try the example save", "Replace it with an anonymised real save (your file stays on your disk)", useExample)]),
+      ...(name === EXAMPLE_NAME ? [] : [item("🧪 Try the example save", "Replace it with an anonymised real save (your file stays on your disk)", useExample)]),
       item("🗑 Forget", "Remove the save from this browser", forget));
     const extras = el("div", { class: "save-menu-extras" });
     const extrasSep = menuSep();
     // R2-A F09: the head on one line ("PlayerData.txt · 11:45 PM"), the rest in its tooltip; the expansions folded.
     menu.append(
-      menuHead(name, savedAt, isExample ? `${name}: an anonymised real save, opened ${age(savedAt)}` : `${name}: opened ${age(savedAt)}, kept in this browser only`),
+      menuHead(shown, savedAt, name === EXAMPLE_NAME ? `${shown}: an anonymised real save, opened ${age(savedAt)}`
+        : name === NEW_SAVE_NAME ? `${shown}: created on this site, kept in this browser only` : `${shown}: opened ${age(savedAt)}, kept in this browser only`),
       fileGroup, extrasSep, extras, menuSep(), savePagesGroup(close), menuSep(), expansionsFold(menu));
     /** The page's own entries (folded under their title), rebuilt on every opening: they follow what the page shows. */
     const fillExtras = () => {
@@ -252,7 +262,7 @@ export function initSaveSource(o: SaveSourceOptions): SaveSource {
   const loaded = async (name: string, savedAt: number) => {
     o.status.replaceChildren();
     setLoaded(true);
-    rememberSaveName({ name, savedAt }); // for the plain chips and the drawer of every page (R2-A F10, F11)
+    rememberSaveName({ name: saveTitle(name), savedAt }); // for the plain chips and the drawer of every page (R2-A F10, F11; U80: its title)
     await showChip(name, savedAt);
   };
 
@@ -284,6 +294,13 @@ export function initSaveSource(o: SaveSourceOptions): SaveSource {
     } finally {
       exampleBtn.disabled = false;
     }
+  }
+
+  /** U80: a new, empty save, loaded as a file named "New save" (a previous new save's edits and title are cleared). */
+  async function createSave(): Promise<void> {
+    writeOverlay(NEW_SAVE_NAME, emptyOverlay());
+    writeSaveTitle(NEW_SAVE_NAME, "");
+    await accept(new File([newSaveText()], NEW_SAVE_NAME, { type: "text/plain" }));
   }
 
   const reload = async () => {
