@@ -38,7 +38,8 @@ import {
   ascCraftEssence, configRarity, configRoute, CONFIG_TYPES, consumableStatsAt, DEFAULT_GRADE, equipmentAt, type ItemConfig, isPlain, ITEM_GRADES, mapView,
   parseEnemyConfig, modCount, NO_CONFIG, parseConfig, parseHash, PREFIX_CORE, prefixEffect, prefixStats, suffixEffect, validAscs, validPrefixes, validSuffixes,
 } from "./wiki-config.ts";
-import { inventoryActions, newSeed, rolledItem } from "./wiki-inventory.ts";
+import { inventoryActions, newSeed, randomConfig, rolledBonus, suffixOnItem } from "./wiki-inventory.ts";
+import { applyFilters, closeFilters, type FilterColumn, type Filters, headerFilters } from "./table-filter.ts";
 import { helpTip, sectionHelp } from "./wiki-help.ts";
 import { battlePage, BATTLE_SECTIONS } from "./wiki-battle.ts"; // U25 reference pages
 import { statsPage, STATS_SECTIONS } from "./wiki-stats.ts";
@@ -157,22 +158,41 @@ function filterBox(placeholder: string, onInput: (q: string, raw: string) => voi
  * `rowClass`: a class per row (U24: `reg-N`, so region-sorted lists rule a line where the region changes).
  */
 function listPage(title: string, rows: Row[], cols: Column[], search = (r: Row) => String(r.name), rowClass?: (r: Row) => string, hidden = 0,
-  o: { href?: string; heads?: Record<string, () => HTMLElement> } = {}): HTMLElement {
+  o: { href?: string; heads?: Record<string, () => HTMLElement>; filters?: FilterColumn[]; preset?: Filters } = {}): HTMLElement {
   // R1 F15: everything hidden (the Maps list without Scribe): one empty state, no filter, count or empty table.
   if (!rows.length && hidden) return el("div", {}, crumbs(title), el("h1", { class: "sr-only" }, title), emptyList(title, hidden));
   const holder = el("div");
   const count = el("span", { class: "muted small" });
   // QA R2 F4: the sort lives here, not in the table rebuilt on each keystroke; filter and sort persist per route.
-  const route = typeof location !== "undefined" ? location.hash || `#/${title}` : title;
+  // U81: the list's state is kept without the link's query (?origin=…), which sets the filters once
+  const route = typeof location !== "undefined" ? (location.hash || `#/${title}`).split("?")[0] : title;
   const st = loadListState(route);
+  if (o.preset) {
+    st.filters = o.preset;
+    st.q = "";
+    saveListState(route, st);
+    // the link's query has done its job: a reload keeps the visitor's later changes
+    if (typeof history !== "undefined" && location.hash.includes("?")) history.replaceState(history.state, "", route);
+  }
+  let lastQ = st.q.trim().toLowerCase();
   const show = (q: string) => {
-    const shown = q ? rows.filter((r) => search(r).toLowerCase().includes(q)) : rows;
+    lastQ = q;
+    const byValue = o.filters ? applyFilters(rows, o.filters, st.filters ?? {}) : rows;
+    const shown = q ? byValue.filter((r) => search(r).toLowerCase().includes(q)) : byValue;
     count.textContent = `${shown.length} of ${rows.length}`;
     const t = table(shown, cols, rowClass, { sort: st.sort, onSort: (s) => {
       st.sort = s;
       saveListState(route, st);
     } });
     if (o.heads) headHelp(t, o.heads);
+    // U81: a "▾" in the header of each filterable column (its values as checkboxes)
+    if (o.filters) {
+      headerFilters(t, cols.map((c) => c.key), o.filters, rows, () => st.filters ?? {}, (f) => {
+        st.filters = f;
+        saveListState(route, st);
+        show(lastQ);
+      });
+    }
     holder.replaceChildren(t);
   };
   const filter = (q: string, raw: string) => {
@@ -380,7 +400,7 @@ function passivePage(name: string): HTMLElement {
 // ---------------------------------------------------------------- items
 const crafterName = (id: number) => crafterOf(id) ?? (id ? `crafter ${id}` : "");
 
-function itemsPage(type: string): HTMLElement {
+function itemsPage(type: string, query = new URLSearchParams()): HTMLElement {
   if (!["equipment", "consumable", "material"].includes(type)) return notFound(`item type “${type}”`);
   const eq = type === "equipment";
   const all = items(type);
@@ -403,13 +423,30 @@ function itemsPage(type: string): HTMLElement {
     ...(eq ? [{ key: "sub", label: "Kind" }] : []),
     { key: "level", label: "Level", num: true },
     { key: "rarity", label: "Rarity", num: true, render: (r) => rarityChip(r.rarity) },
-    ...(eq ? [{ key: "bonus", label: "Bonus stats", render: (r: Row) => el("span", { class: "bonus-cell" }, String(r.bonus || "–")) },
-      { key: "made", label: "Origin" }] : []),
+    ...(eq ? [{ key: "bonus", label: "Bonus stats", render: (r: Row) => el("span", { class: "bonus-cell" }, String(r.bonus || "–")) }] : []),
+    { key: "made", label: "Origin" }, // U81: on every item list (the Save viewer's crafters link to it)
     ...priceColumns(type, shown.map(([id]) => id)),
+  ];
+  // U81: value filters in the headers of Region, Slot / Type, Kind, Level, Rarity and Origin
+  const filters: FilterColumn[] = [
+    { key: "region", label: "Region", value: (r) => String(r.regionName ?? "") },
+    { key: "kind", label: eq ? "Slot" : "Type", value: (r) => String(r.kind ?? "") },
+    ...(eq ? [{ key: "sub", label: "Kind", value: (r: Row) => String(r.sub ?? "") }] : []),
+    { key: "level", label: "Level", value: (r) => (r.level === null || r.level === undefined ? "" : String(r.level)) },
+    { key: "rarity", label: "Rarity", value: (r) => rarityName(r.rarity) },
+    { key: "made", label: "Origin", value: (r) => String(r.made ?? "") },
   ];
   return listPage(ITEM_TYPE_PLURALS[type], rows, cols,
     (r) => `${searchText(String(r.name), String(r.en))} ${r.kind} ${r.sub} ${r.summary} ${r.bonus} ${r.made} ${r.regionName} ${rarityName(r.rarity)}`, regionRowClass, all.length - shown.length,
-    { href: `#/items/${type}`, heads: priceHeads(priceLevels(type, shown.map(([id]) => id))) });
+    { href: `#/items/${type}`, heads: priceHeads(priceLevels(type, shown.map(([id]) => id))), filters, preset: originPreset(query) });
+}
+
+/** U81: `?origin=<crafter id>` (the Save viewer's crafter links): the Origin filter on that crafter; `origin=drop`: drops. */
+function originPreset(query: URLSearchParams): Filters | undefined {
+  const o = query.get("origin");
+  if (!o) return undefined;
+  const name = o === "drop" ? "drop" : crafterName(Number(o));
+  return name ? { made: [name] } : undefined;
 }
 
 // ---------------------------------------------------------------- prices by ascension (U37)
@@ -556,12 +593,6 @@ function withPrefixPlus(v: unknown, plus: unknown, prefix: number): HTMLElement 
       `${plus > 0 ? "+" : "−"}${fmt.format(Math.abs(plus))}`));
 }
 
-/** U80: the Rolled item section's "?". */
-const ROLL_HELP = [
-  "One item as a craft makes it at the grade, ascension, prefix and suffix picked above: the bonus stats are rolled in their range.",
-  "Randomize rolls them again. Add to inventory puts this item in the inventory of the save open on this site (never in the file itself).",
-];
-
 /** U49: the grade table follows the page's configuration (its Ascension, Prefix and Suffix pickers at the top). */
 const gradeHelp = (cfg: ItemConfig) => [
   `Freshly crafted by a level-60 crafter at ascension ${cfg.asc}, ${modCount(cfg)
@@ -647,10 +678,11 @@ function configTitle(type: string, id: number, cfg: ItemConfig): HTMLElement {
 }
 
 /** What the configuration's prefix and suffix do on this item, as facts ([] when it has none). */
-function modifierFacts(type: string, id: number, cfg: ItemConfig): FactCard[] {
+function modifierFacts(type: string, id: number, cfg: ItemConfig, onItem = ""): FactCard[] {
   return [
     ["Prefix", cfg.prefix ? `[${prefixTag(cfg.prefix)}] · ${prefixEffect(type, id, cfg.prefix)}` : undefined, WIDE],
-    ["Suffix", cfg.suffix ? `${suffixName(cfg.suffix)} · ${suffixEffect(type, cfg.suffix)}` : undefined, WIDE],
+    // U81: on equipment, what the suffix does to this item's base stats ("Def 98 → 103")
+    ["Suffix", cfg.suffix ? `${suffixName(cfg.suffix)} · ${suffixEffect(type, cfg.suffix)}${onItem ? ` (${onItem})` : ""}` : undefined, WIDE],
   ];
 }
 
@@ -659,23 +691,35 @@ function modifierFacts(type: string, id: number, cfg: ItemConfig): FactCard[] {
  * the document title follows the h1).
  */
 function configuredPage(type: string, id: number, query: URLSearchParams, crumbsEl: HTMLElement, body: (cfg: ItemConfig, redraw: () => void) => (Node | string)[], cls = "",
-  actions?: (cfg: ItemConfig, redraw: () => void) => HTMLElement[]): HTMLElement {
+  actions?: (cfg: ItemConfig, setCfg: (c: ItemConfig) => void) => HTMLElement[]): HTMLElement {
   let cfg = CONFIG_TYPES.has(type) ? parseConfig(type, id, query) : { ...NO_CONFIG };
   const h1 = el("h1");
   // U60: the title shares its line with the page's "Fight in simulator" button (drawn again with the configuration)
   const line = titleLine(h1);
   const acts = line.querySelector(".title-actions") as HTMLElement;
   const holder = el("div", { class: "cfg-body" });
-  const draw = () => {
-    h1.replaceChildren(configTitle(type, id, cfg));
-    acts.replaceChildren(...(actions?.(cfg, draw) ?? []));
-    holder.replaceChildren(...body(cfg, draw));
-  };
-  const bar = CONFIG_TYPES.has(type) ? configBar(type, id, cfg, (c) => {
+  const retitle = () => (document.title = `${h1.textContent?.replace(/^[^\w[]+/, "") || "Wiki"} · Merchant RPG Simulator`);
+  const onBar = (c: ItemConfig) => {
     cfg = c;
     draw();
-    document.title = `${h1.textContent?.replace(/^[^\w[]+/, "") || "Wiki"} · Merchant RPG Simulator`;
-  }) : null;
+    retitle();
+  };
+  let bar = CONFIG_TYPES.has(type) ? configBar(type, id, cfg, onBar) : null;
+  /** U81: a configuration set from outside the bar (Randomize): the URL, the bar's pickers and the page follow it. */
+  const setCfg = (c: ItemConfig) => {
+    cfg = c;
+    history.replaceState(history.state, "", configRoute(type, id, cfg));
+    const next = CONFIG_TYPES.has(type) ? configBar(type, id, cfg, onBar) : null;
+    if (bar && next) bar.replaceWith(next);
+    bar = next;
+    draw();
+    retitle();
+  };
+  const draw = () => {
+    h1.replaceChildren(configTitle(type, id, cfg));
+    acts.replaceChildren(...(actions?.(cfg, setCfg) ?? []));
+    holder.replaceChildren(...body(cfg, draw));
+  };
   draw();
   return el("div", cls ? { class: cls } : {}, crumbsEl, line, ...(bar ? [bar] : []), holder);
 }
@@ -698,13 +742,14 @@ function itemPage(type: string, id: number, query = new URLSearchParams()): HTML
   }
   // U49: equipment and consumables open on the ascension, prefix and suffix of the URL (#/item/equipment/5?asc=1&suffix=3)
   // U80: equipment also on its grade (?grade=5), with Randomize, Add to inventory and Remove from inventory on the
-  // title's line; the item they add is rolled with `seed` (1 until Randomize), shown in the "Rolled item" section.
+  // title's line; the item they add is rolled with `seed` (1 until Randomize), its rolled bonus stats in the Bonus
+  // stats card and its suffix's effect in the Suffix card. U81: Randomize also draws the grade, prefix and suffix.
   const roll = { seed: 1 };
   const equip = type === "equipment";
   return configuredPage(type, id, query, crumbs([ITEM_TYPE_PLURALS[type], listHref], itemName(type, id) ?? it.name), (cfg) => itemBody(type, id, cfg, roll.seed), "",
-    equip ? (cfg, redraw) => inventoryActions(id, cfg, roll.seed, () => {
+    equip ? (cfg, setCfg) => inventoryActions(id, cfg, roll.seed, () => {
       roll.seed = newSeed();
-      redraw();
+      setCfg(randomConfig(id, cfg));
     }) : undefined);
 }
 
@@ -714,26 +759,28 @@ function itemBody(type: string, id: number, cfg: ItemConfig, seed = 1): (Node | 
   // R1 F18: no lead line when the Effect card says the same ("Restores 40 health" beside "+40 HP")
   const effect = type === "consumable" && Object.keys(it.stat ?? {}).length > 0;
   const desc = effect ? "" : itemText(type, id);
-  const bonus = type === "equipment" ? bonusLines(it) : [];
+  const equip = type === "equipment";
+  const bonus = equip ? bonusLines(it) : [];
+  // U81: an equipment page's Bonus stats card holds the rolled item's values (the ranges in its tooltip)
+  const rolled = equip ? rolledBonus(id, cfg, seed) : null;
+  const bonusCard: FactCard = rolled
+    ? [statLink("item-stats", "Bonus stats"), rolled.join(", "), { ...WIDE, title: `Rolled at grade ${GRADES[(cfg.grade ?? DEFAULT_GRADE) - 1]}. Ranges: ${bonusLines(it, cfg.grade ?? DEFAULT_GRADE, cfg.asc, Math.max(0, 60 - (it.itemLevel ?? 0))).join(", ")}` }]
+    : [statLink("item-stats", "Bonus stats"), bonus.length ? bonus.join(", ") : undefined, WIDE];
   // U49: a consumable's effect at the picked ascension (default.consumableStat: ascended potions and scrolls scale)
   const stats = effect ? consumableStatsAt(id, cfg.asc) : {};
-  const mods = modifierFacts(type, id, cfg);
+  const mods = modifierFacts(type, id, cfg, equip ? suffixOnItem(id, cfg, seed) : "");
   const grades = type === "equipment" ? gradeRows(id, cfg) : null;
   const kids: (Node | string)[] = [
     ...(desc ? [el("p", { class: "lead" }, desc)] : []),
     // U56: the facts as small cards, one fact each (wiki-data itemFactCards; the sell value at the picked ascension),
     // the bonus stats, effect and modifiers as wide cards in the same grid
     itemFactCards(type, id, cfg, [
-      [statLink("item-stats", "Bonus stats"), bonus.length ? bonus.join(", ") : undefined, WIDE],
+      bonusCard,
       ["Effect", effect ? Object.entries<number>(stats).map(([k, v]) => statText(k, v)).join(", ") : undefined, WIDE],
       ...mods,
     ]),
   ];
   if (grades) kids.push(sectionHelp(section("Stats by grade", grades), gradeHelp(cfg), [statLink("item-stats")]));
-  if (type === "equipment") {
-    const rolled = rolledItem(id, cfg, seed);
-    if (rolled) kids.push(sectionHelp(section("Rolled item", rolled), ROLL_HELP, [statLink("item-stats")]));
-  }
   // R2-D F54: an empty Drops ends the page as one muted line ("Drops · Not dropped…")
   const empty: [string, string][] = [];
   // Sources in content the visitor hides (a Frentir enemy, a map without Scribe) are counted, not listed.
@@ -983,6 +1030,7 @@ function notFound(what: string): HTMLElement {
 
 function route(): HTMLElement {
   // U49: a details page's configuration is the route's query (#/map/22?asc=1&prefix=20&suffix=5)
+  closeFilters(); // U81: a header filter's dropdown belongs to the page it was opened on
   const { parts, query } = parseHash(location.hash);
   const [a, b, c] = parts;
   switch (a) {
@@ -991,7 +1039,7 @@ function route(): HTMLElement {
     case "skill": return skillPage(parts.slice(1).join("/"));
     case "passives": return passivesPage();
     case "passive": return passivePage(parts.slice(1).join("/"));
-    case "items": return itemsPage(b);
+    case "items": return itemsPage(b, query);
     case "item": return itemPage(b, Number(c), query);
     case "maps": return mapsPage();
     case "map": return mapPage(Number(b), query);

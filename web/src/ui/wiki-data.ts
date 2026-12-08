@@ -717,6 +717,10 @@ export function regionCard(r: Region | null, o: { why?: boolean; tag?: boolean }
   { class: `fc-reg fc-reg-${r.id}${o.why ? " fc-wide" : ""}`, title: regionTitle(r) }];
 }
 
+/** U81: a card twice as wide as the others (`fc-2`). */
+const doubled = ([v, c]: [HTMLElement | null, FactCardStyle | undefined]): [HTMLElement | null, FactCardStyle] =>
+  [v, { ...(c ?? {}), class: `${c?.class ?? ""} fc-2`.trim() }];
+
 /** U56: the card class of an ascension: plain for 0, the silver and gold gradients (`asc-1` / `asc-2`) for 1 and 2. */
 export const ascCard = (asc: number): string => `fc-asc fc-asc-${asc}${asc ? ` asc-${asc}` : ""}`;
 
@@ -731,9 +735,10 @@ export function itemFactCards(type: string, id: number, cfg: ItemConfig, more: F
   const sell = pageSell(type, id, cfg);
   // U56: Region, Rarity and Sell colour their card (style.css U56); the value is plain text, the tooltip on the card
   return factCards([
-    ["Type", itemTypeText(type, it.subType, type === "equipment" ? slotName(it.itemSlot) : undefined)],
+    // U81: Type and Region take two columns (their names often wrapped on two lines)
+    ["Type", itemTypeText(type, it.subType, type === "equipment" ? slotName(it.itemSlot) : undefined), { class: "fc-2" }],
     [LV, it.itemLevel ?? 0],
-    ["Region", ...regionCard(regionOf(type as ItemType, id))],
+    ["Region", ...doubled(regionCard(regionOf(type as ItemType, id)))],
     ["Rarity", ...rarityCard(configRarity(type, id, cfg) ?? it.rarity)],
     ["Crafter", it.crafterID ? crafterName(it.crafterID) ?? `crafter ${it.crafterID}` : null],
     [statLink("sell", "Sell"), sell === null ? null : gold(sell), sell === null ? undefined : { class: ascCard(asc), title: sellTitle(type, id, asc, sell) }],

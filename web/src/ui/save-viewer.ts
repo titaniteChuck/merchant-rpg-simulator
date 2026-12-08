@@ -31,7 +31,7 @@ import { classIds, newHeroRaw } from "./hero-edit.ts";
 import { type EditHooks, type EditSession, gearEditor, headEditor, skillsEditor } from "./save-hero-edit.ts";
 import { heroActions, markPill, radarWithDiff, rawView, statGridDiff } from "./save-hero-page.ts";
 import { floatRadar } from "./save-hero-float.ts";
-import { MAX_CRAFTER_LEVEL, saveTitle, setCrafterLevel, shownLevels, withCrafter, writeSaveTitle } from "./save-edits.ts";
+import { crafterListHref, MAX_CRAFTER_LEVEL, saveTitle, setCrafterLevel, shownLevels, withCrafter, writeSaveTitle } from "./save-edits.ts";
 import { keptSave, rememberSaveName } from "./save-menu.ts";
 
 let dataReady: Promise<void> | null = null;
@@ -423,7 +423,11 @@ function renderCrafters(sv: Save): HTMLElement {
     { key: "crafter", label: "Crafter", render: (r) => {
       const id = idOf.get(String(r.crafter));
       const edited = id !== undefined && overlay?.crafters?.[String(id)];
-      return el("span", { class: "nowrap" }, el("strong", {}, String(r.crafter)), ...(edited ? [" ", crafterMark(id!)] : []));
+      // U81: the name opens the wiki's list of what it makes, filtered on it (Origin)
+      const href = id !== undefined ? crafterListHref(id) : null;
+      const name = el("strong", {}, String(r.crafter));
+      return el("span", { class: "nowrap" }, href ? el("a", { href, title: `What the ${r.crafter} makes, in the wiki` }, name) : name,
+        ...(edited ? [" ", crafterMark(id!)] : []));
     } },
     { key: "level", label: "Lvl", num: true, render: levelCell("level", 0) },
     { key: "asc1_level", label: "Asc 1", num: true, render: levelCell("asc1_level", 1) },
@@ -517,10 +521,31 @@ function mountSaveTitle(): void {
       input.blur();
     }
   });
-  const row = el("div", { class: "save-title-row" }, el("label", { class: "save-title" }, input, el("span", { class: "save-title-pen", "aria-hidden": "true" }, "✎")));
+  const row = el("div", { class: "save-title-row" }, el("label", { class: "save-title" }, input, featherPen()));
   const nav = document.querySelector('.subnav[data-section="save"]');
   if (nav) nav.before(row);
   else $("#save-status").before(row);
+}
+
+/**
+ * U81: the hint after the save's name: a feather quill, its nib to the lower left (towards the name), in the text's
+ * colour (style.css .save-title-pen). Not a button: the name itself is the field.
+ */
+function featherPen(): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 16 16", width: "18", height: "18", class: "save-title-pen", "aria-hidden": "true", focusable: "false" })) svg.setAttribute(k, v);
+  const vane = document.createElementNS(ns, "path");
+  vane.setAttribute("d", "M14.6 1.4C9.3 1.9 5.3 5.4 4.6 10.9l1.5-1.4c.7 0 2.1-.3 3.1-.9l-1.4-.4c1.1-.3 2.5-1 3.4-1.9l-1.2-.4c1.9-1 3.8-2.6 4.6-4.5z");
+  vane.setAttribute("fill", "currentColor");
+  const shaft = document.createElementNS(ns, "path");
+  shaft.setAttribute("d", "M11.8 4.2 4.6 10.9 1.4 14.6");
+  shaft.setAttribute("fill", "none");
+  shaft.setAttribute("stroke", "currentColor");
+  shaft.setAttribute("stroke-width", "1.2");
+  shaft.setAttribute("stroke-linecap", "round");
+  svg.append(vane, shaft);
+  return svg;
 }
 
 /** The new title in the Save chip and for the other pages (save-menu rememberSaveName). */

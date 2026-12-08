@@ -2590,9 +2590,7 @@ button.wiz-choice { width: 100%; font-weight: inherit; line-height: inherit; }
 tr.grade-picked > td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 tr.grade-picked > td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .pfx-plus { color: var(--good); font-weight: 650; font-size: 0.9em; }
-/* the rolled item and the inventory buttons */
-.rolled-stats { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.rolled-stats li { padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+/* the inventory buttons */
 .inv-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .inv-btn { font: inherit; font-size: 0.9rem; background: none; cursor: pointer; color: inherit; }
 .inv-btn:disabled { opacity: 0.55; cursor: not-allowed; }
@@ -2614,7 +2612,7 @@ html.wiz-open .save-title-row, :root:not([data-save-loaded]) .save-title-row { d
   background: transparent; color: var(--fg); font: inherit; font-size: 1.5rem; font-weight: 750; }
 .save-title-input:hover { border-color: var(--border); }
 .save-title-input:focus { border-color: var(--accent); background: var(--card); outline: none; }
-.save-title-pen { color: var(--muted); font-size: 1.05rem; }
+.save-title-pen { color: var(--muted); flex: none; align-self: center; }
 .save-title:hover .save-title-pen, .save-title:focus-within .save-title-pen { color: var(--accent); }
 @media (max-width: 760px) {
   .save-title-row { margin: -12px 0 10px; }
@@ -2624,3 +2622,20 @@ html.wiz-open .save-title-row, :root:not([data-save-loaded]) .save-title-row { d
 .crafter-lvl { padding: 2px 4px; font: inherit; font-variant-numeric: tabular-nums; }
 .crafter-reset { cursor: pointer; font: inherit; font-size: 0.75rem; }
 /* end U80 */
+
+/* U81 */
+/* item pages: Type and Region take two columns */
+#wiki .fact-card.fc-2 { grid-column: span 2; }
+/* item lists: a value filter in a column's header ("▾", its values as checkboxes) */
+th.tf-th { white-space: nowrap; }
+.tf-btn { margin-left: 2px; padding: 0 5px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--muted);
+  font: inherit; font-size: 0.8rem; line-height: 1.4; cursor: pointer; }
+.tf-btn:hover, .tf-btn[aria-expanded="true"] { border-color: var(--border); color: var(--fg); }
+.tf-btn.tf-on { color: #fff; background: var(--gradient); border-color: transparent; }
+.tf-box { position: fixed; z-index: 60; overflow-y: auto; padding: 6px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--card); color: var(--fg); box-shadow: var(--shadow); }
+.tf-opt { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; font-size: 0.9rem; }
+.tf-opt:hover { background: var(--card-2); }
+.tf-opt .tf-val { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tf-all { border-bottom: 1px solid var(--border); border-radius: 6px 6px 0 0; margin-bottom: 2px; font-weight: 650; }
+/* end U81 */

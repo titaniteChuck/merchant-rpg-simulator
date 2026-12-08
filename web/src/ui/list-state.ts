@@ -5,7 +5,10 @@
  */
 import type { TableSort } from "./dom.ts";
 
-export interface ListState { q: string; sort?: TableSort }
+import { cleanFilters, type Filters } from "./table-filter.ts";
+
+/** U81: `filters`, the header value filters (table-filter.ts). */
+export interface ListState { q: string; sort?: TableSort; filters?: Filters }
 
 const listKey = (route: string) => `merchant.wiki.list:${route}`;
 
@@ -14,7 +17,8 @@ export function loadListState(route: string): ListState {
     const raw = sessionStorage.getItem(listKey(route));
     const v = raw ? JSON.parse(raw) as Partial<ListState> : {};
     const sort = v.sort && typeof v.sort.key === "string" && typeof v.sort.asc === "boolean" ? { key: v.sort.key, asc: v.sort.asc } : undefined;
-    return { q: typeof v.q === "string" ? v.q : "", ...(sort ? { sort } : {}) };
+    const filters = cleanFilters(v.filters);
+    return { q: typeof v.q === "string" ? v.q : "", ...(sort ? { sort } : {}), ...(Object.keys(filters).length ? { filters } : {}) };
   } catch {
     return { q: "" };
   }

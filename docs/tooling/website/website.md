@@ -248,7 +248,7 @@ flowchart LR
     empty inventory, the eight crafters at level 1, 0 gold, Standard) as a file named "New save", whose overlay and
     title are cleared first. It is kept in this browser only (no Reload; Forget deletes it).
   - The save's name: an editable text field above the Save pages' row (`.save-title-row` before `.subnav`), a pen
-    after it as a hint (not a button). Enter or leaving the field keeps it per save file name (localStorage
+    after it as a hint (not a button; U81: a feather quill, nib to the lower left, inline SVG). Enter or leaving the field keeps it per save file name (localStorage
     `merchant:save-title:<name>`, `writeSaveTitle`); empty goes back to the file name, Escape cancels. The Save chip,
     the menu head and the other pages (`rememberSaveName`) show the title.
   - Crafters tab: Lvl, Asc 1 and Asc 2 are dropdowns (1–60; the ascensions also "—", not reached). A level in Asc 1
@@ -1611,6 +1611,20 @@ Two pages since U41, one code: the Simulator, `site/battle.html` + entry `web/sr
     (`obj.Crafter`: its crafter at the item level, and at the ascension the crafter's level for it); when not, a
     dialog asks "You cannot craft this item yet, do you still want to add it to the inventory ?" with the reason and
     a "Don't show again" box (localStorage `merchant:skip-craft-warning`). Module `web/src/ui/wiki-inventory.ts`.
+  - U81: no "Rolled item" section: the rolled bonus stats are the Bonus stats card's value (without the prefix's,
+    which the Prefix card gives; the ranges at the grade in the card's tooltip), and the Suffix card adds what the
+    suffix does to this item ("Def 98 → 103, Mdef 49 → 52"). Randomize also draws the grade (D … S; Worn D only),
+    the prefix and the suffix (each none half the time, else one the item can carry at its ascension; the ascension
+    stays), and the URL and pickers follow (`randomConfig`, `configuredPage`'s `setCfg`). Add and Remove are hidden
+    until a save is found. The Type and Region cards take two columns (`fc-2`).
+- Item list filters (U81, `web/src/ui/table-filter.ts`): on the Equipment, Consumables and Materials lists, Region,
+  Slot / Type, Kind, Level, Rarity and Origin (now on every item list) have a "▾" in their header cell, after the sort
+  button: a dropdown of the column's values with their counts, as checkboxes, and "All". A filtered column's ▾ is
+  filled (`.tf-on`). The dropdown is fixed in <body> under its header and stays open while the table redraws; Escape,
+  a click outside or the ▾ close it. Filters are kept with the list's text filter and sort (sessionStorage,
+  `list-state.ts`). `#/items/<type>?origin=<crafter id>` (or `origin=drop`) sets the Origin filter once, then drops
+  the query; the save viewer's Crafters tab links each crafter's name to it (`crafterListHref`: the list holding most
+  of its recipes: the Scribe's consumables, the Enchanter's materials).
   - Who takes what: ascension from `itemAscLevels` (equipment and consumables 0–2, maps 0–1, `lockPrestige` 0 only;
     asc 1–2 only when the visitor sees them, or the URL asks for it). Prefix and suffix on equipment and maps up to
     level 60 (a gem / rune band), not on Worn items: every one of the 43 prefixes (the Enchanter's pool depends on its

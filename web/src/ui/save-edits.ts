@@ -70,6 +70,19 @@ export function withCrafter(o: HeroOverlay, id: number, saved: Partial<CrafterLe
   return out;
 }
 
+/**
+ * U81: the wiki item list of what a crafter makes, its Origin filter on that crafter: the list (equipment, consumables,
+ * materials) with the most of its recipes (the Scribe's consumables, the Enchanter's materials); null when it makes none.
+ */
+export function crafterListHref(id: number): string | null {
+  let best: [string, number] = ["", 0];
+  for (const type of ["equipment", "consumable", "material"]) {
+    const n = Object.values<{ crafterID?: number; materialID?: unknown }>(G.itemData?.[type] ?? {}).filter((it) => it?.crafterID === id && it.materialID).length;
+    if (n > best[1]) best = [type, n];
+  }
+  return best[1] ? `wiki.html#/items/${best[0]}?origin=${id}` : null;
+}
+
 // ---------------------------------------------------------------- can the save craft it
 export interface CraftCheck {
   ok: boolean;
