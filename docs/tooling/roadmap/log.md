@@ -129,3 +129,4 @@
 - **Update**: U78 done (dde6ea3): hero creation and editing in the Save viewer; merged after U77.
 - **Update**: U79 done (6b840ba): the run switch on a map run identifies rooms by enemy and occurrence (or boss), not index; scroll anchored on a switch; Random is the first run that is neither the worst nor the best.
 - **Update**: U80 done (a568c7c): inventory and crafters from the site (wiki equipment grade, prefix +N, Randomize / Add / Remove; Create save, save title, crafter level dropdowns).
+- **Update**: U81 done (edbf1b8): U80 follow-up: roll in the Bonus stats / Suffix cards, Randomize grade / prefix / suffix, Add hidden without a save, wider cards; item list header filters, crafter → Origin links; feather pen.
